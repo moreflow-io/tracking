@@ -19,6 +19,9 @@ describe('@moreflow/tracking browser distribution', () => {
     });
     expect(capture('first').utm_source).toBe('first');
     expect(capture('second').utm_source).toBe('second');
+    expect(tracking.captureAcquisitionTracking({
+      storage, location: { href: 'https://customer.test/a?utm_source=third&email=jane%40example.test#x' }
+    }).page_url).toBe('https://customer.test/a?utm_source=third');
     tracking.clearAcquisitionTracking({ storage });
     expect(storage.getItem('browser-test')).toBeNull();
   });

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  acquisitionTouchpoint,
   acquisitionTrackingStorageKey,
+  captureAcquisitionTouches,
   captureAcquisitionTracking,
   clearAcquisitionTracking,
   configureAcquisitionTracking,
@@ -51,6 +53,73 @@ describe('@moreflow/tracking', () => {
     expect(
       captureAcquisitionTracking({ location: { href: 'https://example.test/meeting' }, storage })
     ).toMatchObject({ gclid: 'click-1', utm_source: 'google' });
+  });
+
+  it('stores and returns the landing page URL without personal query parameters', () => {
+    const storage = createMemoryStorage();
+    const raw =
+      'https://user:pw@example.test/angebot?utm_source=meta&email=jane%40example.test&fbclid=f1&gad_campaignid=9#top';
+    const touches = captureAcquisitionTouches({ location: { href: raw }, storage });
+
+    expect(touches.tracking.page_url).toBe('https://example.test/angebot?utm_source=meta&fbclid=f1');
+    expect(touches.tracking.gad_campaignid).toBe('9');
+    expect(acquisitionTouchpoint(touches.lastTouch!).landingPage).toBe(
+      'https://example.test/angebot?utm_source=meta&fbclid=f1'
+    );
+    expect(storage.getItem(acquisitionTrackingStorageKey)).not.toContain('jane');
+  });
+
+  it('sanitizes a full landing URL an older version stored', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(
+      acquisitionTrackingStorageKey,
+      JSON.stringify({
+        first_touch: { utm_source: 'google', page_url: 'https://example.test/?utm_source=google&token=secret', captured_at: Date.now() },
+        last_touch: { utm_source: 'google', page_url: 'https://example.test/?utm_source=google&token=secret', captured_at: Date.now() }
+      })
+    );
+
+    const touches = captureAcquisitionTouches({ location: { href: 'https://example.test/next' }, storage });
+
+    expect(touches.tracking.page_url).toBe('https://example.test/?utm_source=google');
+    expect(storage.getItem(acquisitionTrackingStorageKey)).not.toContain('secret');
+  });
+
+  it("reads TikTok's _ttp cookie and lets it follow the current browser", () => {
+    const storage = createMemoryStorage();
+    const first = captureAcquisitionTracking({
+      location: { href: 'https://example.test/?ttclid=tt-click&ttp=from-url' },
+      cookie: '_ttp=tt-cookie-1',
+      storage
+    });
+    const later = captureAcquisitionTracking({
+      location: { href: 'https://example.test/pricing' },
+      cookie: '_ttp=tt-cookie-2',
+      storage
+    });
+
+    expect(first).toMatchObject({ ttclid: 'tt-click', ttp: 'tt-cookie-1' });
+    expect(later).toMatchObject({ ttclid: 'tt-click', ttp: 'tt-cookie-2' });
+    expect(
+      captureAcquisitionTracking({
+        location: { href: 'https://example.test/?ttp=url-only' },
+        cookie: '',
+        storage: createMemoryStorage()
+      })
+    ).toMatchObject({ ttp: 'url-only' });
+  });
+
+  it("captures OpenAI Ads' oppref click reference verbatim and keeps it in the landing page URL", () => {
+    const storage = createMemoryStorage();
+    const href = 'https://example.test/?oppref=opp_AbC-123.x&email=jane@example.com';
+    const tracking = captureAcquisitionTracking({ location: { href }, cookie: '', storage });
+    const later = captureAcquisitionTracking({ location: { href: 'https://example.test/pricing' }, cookie: '', storage });
+
+    expect(tracking).toMatchObject({ oppref: 'opp_AbC-123.x', page_url: 'https://example.test/?oppref=opp_AbC-123.x' });
+    expect(later).toMatchObject({ oppref: 'opp_AbC-123.x' });
+    expect(
+      acquisitionTouchpoint({ tracking: { oppref: 'opp_AbC-123.x' }, capturedAt: Date.parse('2026-11-16T00:00:00.000Z') })
+    ).toEqual({ oppref: 'opp_AbC-123.x', timestamp: '2026-11-16T00:00:00.000Z' });
   });
 
   it('uses the in-memory fallback when embedded storage is unavailable', () => {
@@ -130,6 +199,7 @@ describe('@moreflow/tracking', () => {
       location: { href: 'https://example.test/landing?utm_source=google&gclid=click-1' },
       referrer: 'https://google.test/',
       storage,
+      model: 'first-touch',
       now: 1_000
     });
 
@@ -137,6 +207,7 @@ describe('@moreflow/tracking', () => {
       location: { href: 'https://example.test/pricing?utm_source=newsletter' },
       referrer: 'https://example.test/landing',
       storage,
+      model: 'first-touch',
       now: 2_000
     });
 
@@ -201,47 +272,53 @@ describe('@moreflow/tracking', () => {
         location: { href: 'https://example.test/next' },
         cookie: '_fbp=fb.1.2.3; _fbc=fb.1.2.meta-1',
         userAgent: 'NewUA',
-        storage
+        storage,
+        now: 2_000
       })
     ).toMatchObject({ fbp: 'fb.1.2.3', fbc: 'fb.1.2.meta-1', user_agent: 'NewUA', fbclid: 'meta-1' });
   });
 
   it('starts a new visit once the stored one is older than ttlDays', () => {
     const storage = createMemoryStorage();
+    const options = { storage, ttlDays: 30, model: 'first-touch' as const };
     captureAcquisitionTracking({
+      ...options,
       location: { href: 'https://example.test/?utm_source=google' },
-      storage,
-      ttlDays: 30,
       now: 0
     });
 
     expect(
       captureAcquisitionTracking({
+        ...options,
         location: { href: 'https://example.test/?utm_source=bing' },
-        storage,
-        ttlDays: 30,
         now: 29 * day
       })
     ).toMatchObject({ utm_source: 'google' });
     expect(
       captureAcquisitionTracking({
-        location: { href: 'https://example.test/?utm_source=bing' },
-        storage,
-        ttlDays: 30,
+        ...options,
+        location: { href: 'https://example.test/?utm_source=meta' },
         now: 31 * day
       })
     ).toMatchObject({ utm_source: 'bing' });
+    expect(
+      captureAcquisitionTracking({
+        ...options,
+        location: { href: 'https://example.test/?utm_source=meta' },
+        now: 60 * day
+      })
+    ).toMatchObject({ utm_source: 'meta' });
   });
 
-  it('treats a stored record without a capture time as expired when ttlDays is set', () => {
+  it('treats a stored record without a capture time as expired unless ttlDays is 0', () => {
     const storage = createMemoryStorage();
     storage.setItem(acquisitionTrackingStorageKey, JSON.stringify({ utm_source: 'legacy' }));
 
     expect(
-      captureAcquisitionTracking({ location: { href: 'https://example.test/' }, storage })
+      captureAcquisitionTracking({ location: { href: 'https://example.test/' }, storage, ttlDays: 0 })
     ).toMatchObject({ utm_source: 'legacy' });
     expect(
-      captureAcquisitionTracking({ location: { href: 'https://example.test/' }, storage, ttlDays: 7 })
+      captureAcquisitionTracking({ location: { href: 'https://example.test/' }, storage })
     ).not.toHaveProperty('utm_source');
   });
 
@@ -311,5 +388,154 @@ describe('@moreflow/tracking', () => {
     expect(
       captureAcquisitionTracking({ location: { href: 'https://example.test/' }, storage: blockedStorage })
     ).not.toHaveProperty('gclid');
+  });
+});
+
+describe('first and last touch', () => {
+  const landing = 'https://example.test/landing?utm_source=google&utm_campaign=spring&gclid=click-1';
+
+  it('keeps first and last touch in localStorage by default, crediting the last touch', () => {
+    const { sessionStorage, localStorage } = stubBrowser();
+    captureAcquisitionTouches({ location: { href: landing }, now: 1 * day });
+    captureAcquisitionTouches({ location: { href: 'https://example.test/pricing' }, now: 2 * day });
+    const touches = captureAcquisitionTouches({
+      location: { href: 'https://example.test/offer?utm_source=meta&fbclid=meta-1' },
+      referrer: 'https://facebook.test/',
+      now: 3 * day
+    });
+
+    expect(touches.firstTouch).toEqual({
+      tracking: { utm_source: 'google', utm_campaign: 'spring', gclid: 'click-1', page_url: landing, referrer: 'https://google.test/' },
+      capturedAt: 1 * day
+    });
+    expect(touches.lastTouch).toEqual({
+      tracking: {
+        utm_source: 'meta',
+        fbclid: 'meta-1',
+        page_url: 'https://example.test/offer?utm_source=meta&fbclid=meta-1',
+        referrer: 'https://facebook.test/'
+      },
+      capturedAt: 3 * day
+    });
+    expect(touches.tracking).toMatchObject({ utm_source: 'meta', fbclid: 'meta-1', fbc: `fb.1.${3 * day}.meta-1` });
+    expect(touches.tracking).not.toHaveProperty('gclid');
+    expect(sessionStorage.getItem(acquisitionTrackingStorageKey)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(acquisitionTrackingStorageKey) ?? 'null')).toMatchObject({
+      utm_source: 'meta',
+      captured_at: 3 * day,
+      first_touch: { utm_source: 'google', gclid: 'click-1', captured_at: 1 * day },
+      last_touch: { utm_source: 'meta', fbclid: 'meta-1', captured_at: 3 * day }
+    });
+  });
+
+  it('carries an earlier ad click into a conversion in a new session', () => {
+    const { localStorage } = stubBrowser();
+    captureAcquisitionTracking({ location: { href: landing }, now: 0 });
+
+    // A later visit: a new tab with empty sessionStorage, landing without campaign parameters.
+    vi.stubGlobal('sessionStorage', createMemoryStorage());
+    vi.stubGlobal('document', { cookie: '', referrer: '' });
+    const conversion = captureAcquisitionTouches({
+      location: { href: 'https://example.test/book' },
+      now: 12 * day
+    });
+
+    expect(conversion.tracking).toMatchObject({ gclid: 'click-1', utm_source: 'google', page_url: landing });
+    expect(conversion.firstTouch?.capturedAt).toBe(0);
+    expect(conversion.lastTouch?.tracking.gclid).toBe('click-1');
+    expect(localStorage.getItem(acquisitionTrackingStorageKey)).toContain('click-1');
+  });
+
+  it('does not restart the last touch when the same campaign URL is reloaded', () => {
+    const storage = createMemoryStorage();
+    captureAcquisitionTouches({ storage, location: { href: landing }, now: 1_000 });
+    const reloaded = captureAcquisitionTouches({ storage, location: { href: landing }, now: 9_000 });
+
+    expect(reloaded.lastTouch?.capturedAt).toBe(1_000);
+    expect(reloaded.firstTouch?.capturedAt).toBe(1_000);
+  });
+
+  it('drops expired touches when read: an expired first touch gives way to the live last touch', () => {
+    const storage = createMemoryStorage();
+    captureAcquisitionTouches({ storage, location: { href: landing }, now: 0 });
+    captureAcquisitionTouches({
+      storage,
+      location: { href: 'https://example.test/?utm_source=bing&gclid=click-2' },
+      cookie: '_fbp=fb.1.1.1',
+      now: 60 * day
+    });
+
+    const afterFirstExpired = captureAcquisitionTouches({
+      storage,
+      location: { href: 'https://example.test/' },
+      now: 100 * day
+    });
+    expect(afterFirstExpired.firstTouch?.tracking).toMatchObject({ utm_source: 'bing', gclid: 'click-2' });
+    expect(afterFirstExpired.lastTouch?.tracking).toMatchObject({ utm_source: 'bing', gclid: 'click-2' });
+    expect(afterFirstExpired.tracking.fbp).toBe('fb.1.1.1');
+
+    const afterBothExpired = captureAcquisitionTouches({
+      storage,
+      location: { href: 'https://example.test/later' },
+      referrer: '',
+      now: 200 * day
+    });
+    expect(afterBothExpired.firstTouch?.tracking).toEqual({ page_url: 'https://example.test/later' });
+    expect(afterBothExpired.tracking).not.toHaveProperty('gclid');
+    expect(afterBothExpired.tracking).not.toHaveProperty('fbp');
+  });
+
+  it('reads a single-visit record from an older version as both touches', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(
+      acquisitionTrackingStorageKey,
+      JSON.stringify({ utm_source: 'legacy', gclid: 'old-click', fbp: 'fb.1.2.3', captured_at: 5 * day })
+    );
+
+    const touches = captureAcquisitionTouches({ storage, location: { href: 'https://example.test/' }, now: 6 * day });
+    expect(touches.firstTouch).toEqual({ tracking: { utm_source: 'legacy', gclid: 'old-click' }, capturedAt: 5 * day });
+    expect(touches.lastTouch).toEqual(touches.firstTouch);
+    expect(touches.tracking).toMatchObject({ utm_source: 'legacy', gclid: 'old-click', fbp: 'fb.1.2.3' });
+  });
+
+  it('maps a touch to the attribution snapshot touchpoint', () => {
+    expect(
+      acquisitionTouchpoint({
+        tracking: {
+          utm_source: 'google',
+          utm_medium: 'cpc',
+          utm_campaign: 'spring',
+          utm_term: 'mpu',
+          utm_content: 'ad-1',
+          gad_campaignid: '456',
+          gclid: 'g-1',
+          gbraid: 'gb-1',
+          wbraid: 'wb-1',
+          fbclid: 'fb-1',
+          ttclid: 'tt-1',
+          page_url: 'https://example.test/?gclid=g-1',
+          referrer: 'https://google.test/'
+        },
+        capturedAt: Date.UTC(2026, 10, 2)
+      })
+    ).toEqual({
+      source: 'google',
+      medium: 'cpc',
+      campaign: 'spring',
+      term: 'mpu',
+      content: 'ad-1',
+      campaignId: '456',
+      gclid: 'g-1',
+      gbraid: 'gb-1',
+      wbraid: 'wb-1',
+      fbclid: 'fb-1',
+      ttclid: 'tt-1',
+      landingPage: 'https://example.test/?gclid=g-1',
+      referrer: 'https://google.test/',
+      timestamp: '2026-11-02T00:00:00.000Z'
+    });
+    expect(
+      acquisitionTouchpoint({ tracking: { utm_campaignid: 'tagged', gad_campaignid: 'auto' }, capturedAt: 0 }).campaignId
+    ).toBe('tagged');
   });
 });

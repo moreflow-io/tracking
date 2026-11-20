@@ -4,6 +4,16 @@ All notable changes to `@moreflow/tracking` are documented in this file.
 
 ## Unreleased
 
+## 0.3.0
+
+- Capture OpenAI Ads' (ChatGPT Ads) click reference `oppref` from the landing URL like the other ad click ids: it is a tracking key, kept in each touch (`AcquisitionTouchpoint.oppref`) and in the sanitized landing `page_url`.
+- The landing `page_url` (and each touch's `landingPage`) keeps only UTM parameters and the ad click ids `gclid`, `gbraid`, `wbraid`, `fbclid`, `ttclid` and `msclkid`; other query parameters, credentials and the fragment are dropped before it is stored or returned, because they can carry personal data. A full URL stored by an older version is cleaned on the next capture. Add `sanitizeAttributionPageUrl(url)`, the same sanitizer the moreflow platform uses for stored page URLs.
+- **Breaking — requires the next minor release:** captures keep acquisition across visits by default and credit the latest campaign. The defaults change from `persistence: 'session'`, `model: 'first-touch'` and no TTL to `persistence: 'local'`, `model: 'last-touch'` and `ttlDays: 90`, so a conversion in a later visit still carries the ad click id of an earlier visit, and touches older than 90 days are dropped when read. A record stored without a capture time now counts as expired unless `ttlDays: 0`. To keep the previous behaviour, call `configureAcquisitionTracking({ persistence: 'session', model: 'first-touch', ttlDays: 0 })` once at startup. `@moreflow/forms`, `@moreflow/meetings` and `@moreflow/chatbots` use these defaults for their consented capture once they depend on this release.
+- Every capture keeps both the first and the last touch under `moreflow:acquisition:v1` (`first_touch`, `last_touch`, each with its `captured_at`); the top-level keys still hold the touch the `model` credits, so older copies of the package keep reading them. A record from an older version is read as both touches. Reloading the same campaign URL no longer restarts the last touch.
+- Add `captureAcquisitionTouches(options)`, returning `{ tracking, firstTouch, lastTouch }`, the `AcquisitionTouch` and `AcquisitionTouches` types, `acquisitionTouchpoint(touch)` to map a touch to moreflow's attribution snapshot shape (`AcquisitionTouchpoint`), and `defaultAcquisitionTrackingTtlDays`.
+- `captureAcquisitionTracking` also reads TikTok's `_ttp` cookie into `ttp`. Like Meta's `_fbp`, it follows the current browser and wins over a `ttp` URL parameter or stored value.
+- **Breaking — requires the next minor release:** `@moreflow/forms`, `@moreflow/meetings` and `@moreflow/chatbots` now send the UTM parameters and ad click ids of the current page URL without consent, where they sent nothing before, with no cookie or storage access. Their next minor releases depend on this release.
+
 ## 0.2.0
 
 - Next minor browser distribution: add the self-contained `dist/browser.js` IIFE (`window.MoreflowTracking`), `@moreflow/tracking/browser` export, and unpkg/jsDelivr entries.
@@ -27,7 +37,7 @@ All notable changes to `@moreflow/tracking` are documented in this file.
 
 ## 0.1.0
 
-- Initial release, extracted from `@moreflow/forms` so every Moreflow embed package shares one acquisition-tracking implementation.
+- Initial release, extracted from `@moreflow/forms` so every moreflow embed package shares one acquisition-tracking implementation.
 - `captureAcquisitionTracking` captures utm parameters, ad click ids (`gclid`/`gbraid`/`wbraid`, `fbclid`/`fbp`/`fbc`, `ttclid`/`ttp`), page url, referrer, and user agent, persisted under `moreflow:acquisition:v1` in `sessionStorage`, so later pages in the same tab and on the same origin see them (not other tabs or later visits).
 - Canonical `AcquisitionTracking` shape plus the `trackingKeys` list and `TrackingKey` type.
 - Storage utilities: `StorageLike`, `createMemoryStorage`, `guardStorage`, and `resolveStorage` with a session-lived memory fallback when browser storage throws or is blocked.

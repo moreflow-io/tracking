@@ -16,28 +16,40 @@ export type AcquisitionTrackingPersistence = 'session' | 'local';
  * a fresh, call-scoped memory storage where there is no `window`.
  */
 export declare function resolveStorage(storage: StorageLike | undefined, persistence?: AcquisitionTrackingPersistence | undefined): StorageLike;
-export declare const trackingKeys: readonly ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_campaignid', 'gad_campaignid', 'gclid', 'gbraid', 'wbraid', 'gad_source', 'fbclid', 'fbp', 'fbc', 'ttclid', 'ttp', 'page_url', 'referrer', 'user_agent'];
+export declare const trackingKeys: readonly ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_campaignid', 'gad_campaignid', 'gclid', 'gbraid', 'wbraid', 'gad_source', 'fbclid', 'fbp', 'fbc', 'ttclid', 'ttp', 'oppref', 'page_url', 'referrer', 'user_agent'];
 export type TrackingKey = (typeof trackingKeys)[number];
+/**
+ * The landing `page_url` sanitizer is the canonical attribution one: only the UTM and page-URL click
+ * ids of `types/attribution.ts` survive (copied verbatim into `./attribution`).
+ */
+export { sanitizeAttributionPageUrl } from './attribution';
 export type AcquisitionTracking = Partial<Record<TrackingKey, string>>;
 /**
- * Which visit the captured values describe.
+ * Which stored visit `captureAcquisitionTracking` returns. Every capture keeps
+ * both the first and the last touch; the model only picks the one it returns.
  *
- * - `'first-touch'` (default): the first capture is kept. Later captures never
- *   replace its campaign parameters, landing `page_url`, or `referrer`.
- * - `'last-touch'`: a capture whose URL carries campaign parameters (any UTM
- *   parameter or ad click id) replaces the stored visit as a whole. Captures
- *   without them, such as client-side route changes, keep the stored visit.
+ * - `'last-touch'` (default): the latest visit whose URL carried campaign
+ *   parameters (any UTM parameter or ad click id), or the first visit when none
+ *   did. A page view with new campaign parameters replaces it as a whole; page
+ *   views without them, such as client-side route changes, keep it.
+ * - `'first-touch'`: the first visit. Later captures never replace its campaign
+ *   parameters, landing `page_url`, or `referrer`.
  *
- * In both models the browser identifiers `fbp`, `fbc` and `user_agent` follow
- * the current browser.
+ * In both models the browser identifiers `fbp`, `fbc`, `ttp` (from the `_ttp`
+ * cookie) and `user_agent` follow the current browser.
  */
 export type AcquisitionTrackingModel = 'first-touch' | 'last-touch';
+/** How long a stored touch counts, unless `ttlDays` says otherwise. */
+export declare const defaultAcquisitionTrackingTtlDays = 90;
 /** Settings `configureAcquisitionTracking` applies to every later capture. */
 export interface AcquisitionTrackingConfig {
-    /** `'session'` (default) keeps values for the tab; `'local'` keeps them across visits. */
+    /** `'local'` (default) keeps values across visits; `'session'` keeps them for the tab only. */
     persistence?: AcquisitionTrackingPersistence | undefined;
     model?: AcquisitionTrackingModel | undefined;
-    /** Drop stored values older than this many days. Unset keeps them as long as the storage does. */
+    /**
+     * Drop stored touches older than this many days (default 90). `0` keeps them
+     * as long as the storage does.
+     */
     ttlDays?: number | undefined;
     persistenceKey?: string | undefined;
 }
@@ -53,6 +65,22 @@ export interface TrackingCaptureOptions extends AcquisitionTrackingConfig {
     /** Replaces the storage `persistence` selects. */
     storage?: StorageLike | undefined;
 }
+/** One visit: what brought the visitor, and when. */
+export interface AcquisitionTouch {
+    /** The visit's UTM parameters, ad click ids, landing `page_url` and `referrer`. */
+    readonly tracking: AcquisitionTracking;
+    /** Capture time in milliseconds since the epoch; `undefined` only for a record stored without one. */
+    readonly capturedAt: number | undefined;
+}
+/** Everything one capture knows about how the visitor arrived. */
+export interface AcquisitionTouches {
+    /** What `captureAcquisitionTracking` returns: the touch the `model` credits plus the browser identifiers. */
+    readonly tracking: AcquisitionTracking;
+    /** The earliest visit still within `ttlDays`. */
+    readonly firstTouch: AcquisitionTouch | undefined;
+    /** The latest visit with campaign parameters, or the first visit when none had any. */
+    readonly lastTouch: AcquisitionTouch | undefined;
+}
 /**
  * Set the persistence, model, TTL and key every later capture uses, including
  * the ones `@moreflow/forms`, `@moreflow/meetings` and `@moreflow/chatbots`
@@ -62,18 +90,65 @@ export interface TrackingCaptureOptions extends AcquisitionTrackingConfig {
  */
 export declare function configureAcquisitionTracking(config?: AcquisitionTrackingConfig): void;
 /**
- * Capture and persist browser attribution without making network requests.
- * Explicit values take precedence over browser globals to keep callers testable.
- * Safe to call on every route change: the stored visit only changes as the
- * `model` describes. Options left out fall back to `configureAcquisitionTracking`.
+ * Capture the current page view and return the first touch, the last touch and
+ * the values `captureAcquisitionTracking` returns. Each capture keeps both
+ * touches in storage: the first visit stays the first touch until it is older
+ * than `ttlDays`; a page view whose URL carries new campaign parameters (any UTM
+ * parameter or ad click id) becomes the last touch. Expired touches are dropped
+ * when read. Options left out fall back to `configureAcquisitionTracking`.
  *
  * Without `window` (server rendering) nothing is persisted between calls, so
  * one request's values never reach another.
  *
- * It reads Meta's `_fbp`/`_fbc` cookies and writes browser storage, which in the
- * EU needs the visitor's consent: call it only after the visitor agreed.
+ * It reads Meta's `_fbp`/`_fbc` and TikTok's `_ttp` cookies and writes browser
+ * storage, which in the EU needs the visitor's consent: call it only after the
+ * visitor agreed.
+ */
+export declare function captureAcquisitionTouches(captureOptions?: TrackingCaptureOptions): AcquisitionTouches;
+/**
+ * Capture and persist browser attribution without making network requests,
+ * and return the touch the `model` credits plus the browser identifiers.
+ * Explicit values take precedence over browser globals to keep callers testable.
+ * Safe to call on every route change: the stored touches only change as
+ * `captureAcquisitionTouches` describes. Options left out fall back to
+ * `configureAcquisitionTracking`.
+ *
+ * Without `window` (server rendering) nothing is persisted between calls, so
+ * one request's values never reach another.
+ *
+ * It reads Meta's `_fbp`/`_fbc` and TikTok's `_ttp` cookies and writes browser
+ * storage, which in the EU needs the visitor's consent: call it only after the
+ * visitor agreed.
  */
 export declare function captureAcquisitionTracking(captureOptions?: TrackingCaptureOptions): AcquisitionTracking;
+/**
+ * One touch in the attribution snapshot shape moreflow's booking and chatbot
+ * operations accept (`attribution.firstTouch` / `attribution.lastTouch`).
+ */
+export interface AcquisitionTouchpoint {
+    source?: string | undefined;
+    medium?: string | undefined;
+    campaign?: string | undefined;
+    term?: string | undefined;
+    content?: string | undefined;
+    campaignId?: string | undefined;
+    gclid?: string | undefined;
+    gbraid?: string | undefined;
+    wbraid?: string | undefined;
+    fbclid?: string | undefined;
+    ttclid?: string | undefined;
+    /** OpenAI Ads (ChatGPT Ads) click reference. */
+    oppref?: string | undefined;
+    landingPage?: string | undefined;
+    referrer?: string | undefined;
+    /** ISO 8601 capture time. */
+    timestamp: string;
+}
+/**
+ * Map a touch to the attribution snapshot shape. `campaignId` is the tagged
+ * `utm_campaignid`, or Google's auto-tagged `gad_campaignid` without one.
+ */
+export declare function acquisitionTouchpoint(touch: AcquisitionTouch, now?: number): AcquisitionTouchpoint;
 /**
  * Remove the persisted acquisition values, for example when a visitor withdraws
  * consent. Without `storage` it clears the key in both `sessionStorage` and
