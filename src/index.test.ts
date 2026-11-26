@@ -310,15 +310,98 @@ describe('@moreflow/tracking', () => {
     ).toMatchObject({ utm_source: 'meta' });
   });
 
-  it('treats a stored record without a capture time as expired unless ttlDays is 0', () => {
+  it('keeps a stored record without a capture time and starts its TTL on the first read', () => {
     const storage = createMemoryStorage();
-    storage.setItem(acquisitionTrackingStorageKey, JSON.stringify({ utm_source: 'legacy' }));
+    storage.setItem(
+      acquisitionTrackingStorageKey,
+      JSON.stringify({ utm_source: 'legacy', gclid: 'click-legacy', fbp: 'fb.1.1.1' })
+    );
+
+    const touches = captureAcquisitionTouches({
+      location: { href: 'https://example.test/' },
+      storage,
+      now: 10 * day
+    });
+    expect(touches.tracking).toMatchObject({ utm_source: 'legacy', gclid: 'click-legacy', fbp: 'fb.1.1.1' });
+    expect(touches.firstTouch).toMatchObject({ capturedAt: 10 * day });
+    expect(JSON.parse(storage.getItem(acquisitionTrackingStorageKey) ?? '{}')).toMatchObject({
+      captured_at: 10 * day,
+      first_touch: { utm_source: 'legacy', captured_at: 10 * day },
+      last_touch: { utm_source: 'legacy', captured_at: 10 * day }
+    });
 
     expect(
-      captureAcquisitionTracking({ location: { href: 'https://example.test/' }, storage, ttlDays: 0 })
+      captureAcquisitionTracking({ location: { href: 'https://example.test/' }, storage, now: 99 * day })
     ).toMatchObject({ utm_source: 'legacy' });
     expect(
-      captureAcquisitionTracking({ location: { href: 'https://example.test/' }, storage })
+      captureAcquisitionTracking({ location: { href: 'https://example.test/' }, storage, now: 101 * day })
+    ).not.toHaveProperty('utm_source');
+  });
+
+  it('keeps a stored first touch without a capture time next to a stamped last touch', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(
+      acquisitionTrackingStorageKey,
+      JSON.stringify({
+        first_touch: { utm_source: 'legacy' },
+        last_touch: { utm_source: 'bing', captured_at: 5 * day }
+      })
+    );
+
+    const touches = captureAcquisitionTouches({
+      location: { href: 'https://example.test/' },
+      storage,
+      now: 10 * day
+    });
+    expect(touches.firstTouch).toMatchObject({ tracking: { utm_source: 'legacy' }, capturedAt: 10 * day });
+    expect(touches.lastTouch).toMatchObject({ tracking: { utm_source: 'bing' }, capturedAt: 5 * day });
+  });
+
+  it('reads the sessionStorage record of an earlier version when localStorage has none', () => {
+    const { sessionStorage, localStorage } = stubBrowser();
+    const legacy = JSON.stringify({ utm_source: 'google', gclid: 'click-1', captured_at: 1_000 });
+    sessionStorage.setItem(acquisitionTrackingStorageKey, legacy);
+
+    expect(
+      captureAcquisitionTracking({ location: { href: 'https://example.test/pricing' }, now: 2_000 })
+    ).toMatchObject({ utm_source: 'google', gclid: 'click-1' });
+    expect(JSON.parse(localStorage.getItem(acquisitionTrackingStorageKey) ?? '{}')).toMatchObject({
+      utm_source: 'google',
+      gclid: 'click-1',
+      captured_at: 1_000
+    });
+    expect(sessionStorage.getItem(acquisitionTrackingStorageKey)).toBe(legacy);
+  });
+
+  it('prefers the localStorage record over a sessionStorage one', () => {
+    const { sessionStorage, localStorage } = stubBrowser();
+    sessionStorage.setItem(
+      acquisitionTrackingStorageKey,
+      JSON.stringify({ utm_source: 'session', captured_at: 1_000 })
+    );
+    localStorage.setItem(
+      acquisitionTrackingStorageKey,
+      JSON.stringify({ utm_source: 'local', captured_at: 1_000 })
+    );
+
+    expect(
+      captureAcquisitionTracking({ location: { href: 'https://example.test/' }, now: 2_000 })
+    ).toMatchObject({ utm_source: 'local' });
+  });
+
+  it('does not read sessionStorage for an explicit storage', () => {
+    const { sessionStorage } = stubBrowser();
+    sessionStorage.setItem(
+      acquisitionTrackingStorageKey,
+      JSON.stringify({ utm_source: 'session', captured_at: 1_000 })
+    );
+
+    expect(
+      captureAcquisitionTracking({
+        location: { href: 'https://example.test/' },
+        storage: createMemoryStorage(),
+        now: 2_000
+      })
     ).not.toHaveProperty('utm_source');
   });
 

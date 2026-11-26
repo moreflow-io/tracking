@@ -90,7 +90,7 @@ captureAcquisitionTracking();
 | --- | --- | --- |
 | `persistence` | `'local'` | `'local'` keeps the values in `localStorage` across visits; `'session'` keeps them in `sessionStorage` for the tab. |
 | `model` | `'last-touch'` | See above. |
-| `ttlDays` | `90` | A stored touch older than this is dropped when read; when the first touch expires, the last touch takes its place. A touch stored without a capture time counts as expired. `0` keeps touches as long as the storage does. |
+| `ttlDays` | `90` | A stored touch older than this is dropped when read; when the first touch expires, the last touch takes its place. A touch stored without a capture time (by a version before 0.2.0) is kept, and its TTL starts at the capture that first reads it. `0` keeps touches as long as the storage does. |
 | `persistenceKey` | `moreflow:acquisition:v1` | The storage key. |
 
 Each `configureAcquisitionTracking` call replaces the previous settings, and
@@ -106,7 +106,7 @@ calls: each call returns only what it was given, so one request's values never
 reach another visitor. Capture in the browser.
 
 The other public SDKs, the agent plugins, and the HTTP API are listed in the
-[moreflow SDK overview](https://api.moreflow.io/v1/operations/docs/guide#sdks).
+[moreflow SDK overview](https://docs.moreflow.io/#sdks).
 
 ## Consent
 

@@ -4,6 +4,11 @@ All notable changes to `@moreflow/tracking` are documented in this file.
 
 ## Unreleased
 
+## 0.3.1
+
+- Fix: attribution stored by an earlier version is no longer dropped after upgrading to 0.3.0. A stored touch without a capture time (written by 0.1.x and carried forward by 0.2.x) was treated as expired and deleted on the next visit; it is now kept, and its `ttlDays` clock starts at the capture that first reads it. Setting `ttlDays: 0` to keep such records is no longer needed.
+- Fix: with `persistence: 'local'` (the default since 0.3.0) and nothing in `localStorage` yet, a capture reads the record an earlier version kept in `sessionStorage` (the default before 0.3.0) and stores it in `localStorage`, so a visitor with a tab open across the upgrade keeps their campaign and ad click ids. An explicit `storage` option is never combined with `sessionStorage`.
+
 ## 0.3.0
 
 - Capture OpenAI Ads' (ChatGPT Ads) click reference `oppref` from the landing URL like the other ad click ids: it is a tracking key, kept in each touch (`AcquisitionTouchpoint.oppref`) and in the sanitized landing `page_url`.

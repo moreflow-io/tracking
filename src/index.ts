@@ -291,11 +291,34 @@ function readPersistedTracking(storage: StorageLike, key: string): PersistedTrac
   }
 }
 
+/**
+ * A touch stored before captures were stamped has no capture time. Its age is
+ * unknown, so it is kept and its TTL starts now instead of dropping it.
+ */
+function stamped(touch: AcquisitionTouch | undefined, now: number): AcquisitionTouch | undefined {
+  return touch && touch.capturedAt === undefined ? { ...touch, capturedAt: now } : touch;
+}
+
 function isExpired(touch: AcquisitionTouch, ttlDays: number | undefined, now: number): boolean {
   if (ttlDays === undefined || !Number.isFinite(ttlDays) || ttlDays <= 0) return false;
-  // A touch without a capture time predates the TTL, so its age is unknown.
-  if (touch.capturedAt === undefined) return true;
-  return now - touch.capturedAt > ttlDays * dayMs;
+  return touch.capturedAt !== undefined && now - touch.capturedAt > ttlDays * dayMs;
+}
+
+/**
+ * Versions before 0.3.0 kept values in `sessionStorage` by default. With
+ * `persistence: 'local'` and nothing stored in `localStorage` yet, the record a tab still
+ * holds is read instead of being lost. It stays in `sessionStorage` until the
+ * tab closes, so blocked `localStorage` cannot strand it in page memory.
+ */
+function readPersistedOrSessionTracking(
+  storage: StorageLike,
+  options: TrackingCaptureOptions,
+  key: string
+): PersistedTracking | undefined {
+  const stored = readPersistedTracking(storage, key);
+  if (stored || options.storage || options.persistence !== 'local') return stored;
+  const sessionStorage = resolveStorage(undefined, 'session');
+  return sessionStorage === storage ? undefined : readPersistedTracking(sessionStorage, key);
 }
 
 function readCampaignParams(pageLocation: TrackingCaptureOptions['location']): AcquisitionTracking {
@@ -371,9 +394,11 @@ export function captureAcquisitionTouches(
   const storage = resolveStorage(options.storage, options.persistence);
   const persistenceKey = options.persistenceKey ?? acquisitionTrackingStorageKey;
 
-  const stored = readPersistedTracking(storage, persistenceKey);
-  const live = (touch: AcquisitionTouch | undefined) =>
-    touch && !isExpired(touch, options.ttlDays, now) ? touch : undefined;
+  const stored = readPersistedOrSessionTracking(storage, options, persistenceKey);
+  const live = (touch: AcquisitionTouch | undefined) => {
+    const current = stamped(touch, now);
+    return current && !isExpired(current, options.ttlDays, now) ? current : undefined;
+  };
   const storedLast = live(stored?.last);
   // The first touch is never younger than the last, so a live last touch
   // outlives an expired first touch and takes its place.
