@@ -97,6 +97,8 @@ export const trackingKeys = [
   'utm_term',
   'utm_content',
   'utm_campaignid',
+  'mf_link',
+  'mf_ecid',
   'gad_campaignid',
   'gclid',
   'gbraid',

@@ -6,6 +6,8 @@ export type AttributionTouchpoint = {
     term?: string | undefined;
     content?: string | undefined;
     campaignId?: string | undefined;
+    /** The moreflow tracked link (`mf_link`) the visitor arrived through: a marketing link id. */
+    marketingLinkId?: string | undefined;
     gclid?: string | undefined;
     gbraid?: string | undefined;
     wbraid?: string | undefined;
@@ -45,6 +47,22 @@ export declare const ATTRIBUTION_UTM_KEYS: readonly ['utm_source', 'utm_medium',
 export type AttributionUtmKey = (typeof ATTRIBUTION_UTM_KEYS)[number];
 /** Provider campaign id (`utm_campaignid`). Google's `gad_campaignid` carries the same value. */
 export declare const ATTRIBUTION_CAMPAIGN_ID_KEY: 'utm_campaignid';
+/**
+ * The moreflow tracked-link token (`mf_link`): the id of the marketing link a short-link redirect merged into the
+ * destination URL, so a visit and a lead resolve to the link (and its campaign) even when the UTMs were edited.
+ */
+export declare const ATTRIBUTION_MARKETING_LINK_KEY: 'mf_link';
+/**
+ * The moreflow email campaign token (`mf_ecid`): the id of the email campaign whose tagged link the visitor followed,
+ * so a hosted checkout reached from the email credits the campaign directly, even for a recipient sent without
+ * tracking consent. It carries no personal data, so it is kept in stored page URLs too.
+ */
+export declare const ATTRIBUTION_EMAIL_CAMPAIGN_KEY: 'mf_ecid';
+/**
+ * The deterministic campaign tokens of a landing URL: the provider campaign id, the moreflow link id and the moreflow
+ * email campaign id.
+ */
+export declare const ATTRIBUTION_CAMPAIGN_TOKEN_KEYS: readonly ["utm_campaignid", "mf_link", "mf_ecid"];
 /** Google Ads auto-tagging source parameter. */
 export declare const ATTRIBUTION_GOOGLE_SOURCE_KEY: 'gad_source';
 /** Google Ads auto-tagging parameters: the Google campaign id and source. */
@@ -96,7 +114,7 @@ export declare function attributionPlatformKeys(platform: AttributionAdPlatform)
  */
 export declare const ATTRIBUTION_CLIENT_FIELDS: readonly ["gclid", "gbraid", "wbraid", "gadSource", "fbclid", "fbp", "fbc", "ttclid", "ttp", "oppref"];
 export type AttributionClientField = (typeof ATTRIBUTION_CLIENT_FIELDS)[number];
-/** Every key of the vocabulary: UTMs, the campaign id, Google parameters, click ids and ad cookies. */
+/** Every key of the vocabulary: UTMs, the campaign tokens, Google parameters, click ids and ad cookies. */
 export declare const ATTRIBUTION_VOCABULARY: ReadonlySet<string>;
 /**
  * Analytics tracker event keys: UTMs and conversion-platform click ids. Campaign id and Google ad
@@ -104,12 +122,13 @@ export declare const ATTRIBUTION_VOCABULARY: ReadonlySet<string>;
  */
 export declare const ATTRIBUTION_ANALYTICS_TRACKER_KEYS: readonly ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", ...ClickIdOfPlatform<"google" | "meta" | "openai" | "tiktok">[]];
 /**
- * The URL keys an SDK sends without consent: UTMs, Google campaign parameters and conversion-platform
- * click ids of the current page URL. Microsoft's `msclkid` is excluded (see ATTRIBUTION_PAGE_URL_PLATFORMS).
+ * The URL keys an SDK sends without consent: UTMs, the campaign tokens (`utm_campaignid`, `mf_link`, `mf_ecid`), Google
+ * campaign parameters and conversion-platform click ids of the current page URL. Microsoft's `msclkid` is excluded
+ * (see ATTRIBUTION_PAGE_URL_PLATFORMS).
  */
-export declare const ATTRIBUTION_SDK_URL_KEYS: readonly ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_campaignid", "gad_campaignid", "gad_source", ...ClickIdOfPlatform<"google" | "meta" | "openai" | "tiktok">[]];
+export declare const ATTRIBUTION_SDK_URL_KEYS: readonly ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_campaignid", "mf_link", "mf_ecid", "gad_campaignid", "gad_source", ...ClickIdOfPlatform<"google" | "meta" | "openai" | "tiktok">[]];
 /**
- * The only query parameters a stored or forwarded page URL keeps: campaign UTMs and ad click ids.
+ * The only query parameters a stored or forwarded page URL keeps: campaign UTMs, the email campaign id and ad click ids.
  * Meta, TikTok and OpenAI Ads match on these (`fbclid`, `ttclid`, `oppref`), and the campaign values
  * are also captured as top-level keys. Every other query parameter can carry personal data (email, name, token, search
  * terms) and is dropped.

@@ -16,7 +16,7 @@ export type AcquisitionTrackingPersistence = 'session' | 'local';
  * a fresh, call-scoped memory storage where there is no `window`.
  */
 export declare function resolveStorage(storage: StorageLike | undefined, persistence?: AcquisitionTrackingPersistence | undefined): StorageLike;
-export declare const trackingKeys: readonly ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_campaignid', 'gad_campaignid', 'gclid', 'gbraid', 'wbraid', 'gad_source', 'fbclid', 'fbp', 'fbc', 'ttclid', 'ttp', 'oppref', 'page_url', 'referrer', 'user_agent'];
+export declare const trackingKeys: readonly ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_campaignid', 'mf_link', 'mf_ecid', 'gad_campaignid', 'gclid', 'gbraid', 'wbraid', 'gad_source', 'fbclid', 'fbp', 'fbc', 'ttclid', 'ttp', 'oppref', 'page_url', 'referrer', 'user_agent'];
 export type TrackingKey = (typeof trackingKeys)[number];
 /**
  * The landing `page_url` sanitizer is the canonical attribution one: only the UTM and page-URL click

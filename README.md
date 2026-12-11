@@ -18,7 +18,7 @@ The self-contained classic IIFE exposes the same runtime helpers as
 `window.MoreflowTracking`, without a bundler or import map:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@moreflow/tracking@VERSION/dist/browser.js"></script>
+<script src="https://api.moreflow.io/public/sdk/tracking/browser.js"></script>
 <script>
   // Call after the visitor grants attribution consent.
   window.MoreflowTracking.configureAcquisitionTracking({ model: 'first-touch' });
@@ -26,11 +26,11 @@ The self-contained classic IIFE exposes the same runtime helpers as
 </script>
 ```
 
-Replace `VERSION` with the exact published release that includes this build.
-The browser build is also exported as `@moreflow/tracking/browser` and selected
-by the package's unpkg and jsDelivr entries. Pin the exact published version
-that includes the browser build and update it deliberately when upgrading.
-Allow the CDN in your page's `script-src` Content Security Policy.
+The moreflow API serves this build itself, so visitors' browsers contact only
+moreflow and no public CDN; it always matches the API and browsers cache it for
+an hour. The host page's Content Security Policy must allow
+`https://api.moreflow.io` for `script-src`. Bundler projects import the same
+build as `@moreflow/tracking/browser`.
 
 ## First touch, last touch and attribution model
 
@@ -106,7 +106,7 @@ calls: each call returns only what it was given, so one request's values never
 reach another visitor. Capture in the browser.
 
 The other public SDKs, the agent plugins, and the HTTP API are listed in the
-[moreflow SDK overview](https://docs.moreflow.io/#sdks).
+[moreflow SDK overview](https://docs.moreflow.io/api/sdks).
 
 ## Consent
 

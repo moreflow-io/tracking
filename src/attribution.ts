@@ -18,6 +18,8 @@ export type AttributionTouchpoint = {
   term?: string | undefined;
   content?: string | undefined;
   campaignId?: string | undefined;
+  /** The moreflow tracked link (`mf_link`) the visitor arrived through: a marketing link id. */
+  marketingLinkId?: string | undefined;
   gclid?: string | undefined;
   gbraid?: string | undefined;
   wbraid?: string | undefined;
@@ -63,6 +65,26 @@ export type AttributionUtmKey = (typeof ATTRIBUTION_UTM_KEYS)[number];
 
 /** Provider campaign id (`utm_campaignid`). Google's `gad_campaignid` carries the same value. */
 export const ATTRIBUTION_CAMPAIGN_ID_KEY = 'utm_campaignid' as const;
+/**
+ * The moreflow tracked-link token (`mf_link`): the id of the marketing link a short-link redirect merged into the
+ * destination URL, so a visit and a lead resolve to the link (and its campaign) even when the UTMs were edited.
+ */
+export const ATTRIBUTION_MARKETING_LINK_KEY = 'mf_link' as const;
+/**
+ * The moreflow email campaign token (`mf_ecid`): the id of the email campaign whose tagged link the visitor followed,
+ * so a hosted checkout reached from the email credits the campaign directly, even for a recipient sent without
+ * tracking consent. It carries no personal data, so it is kept in stored page URLs too.
+ */
+export const ATTRIBUTION_EMAIL_CAMPAIGN_KEY = 'mf_ecid' as const;
+/**
+ * The deterministic campaign tokens of a landing URL: the provider campaign id, the moreflow link id and the moreflow
+ * email campaign id.
+ */
+export const ATTRIBUTION_CAMPAIGN_TOKEN_KEYS = [
+  ATTRIBUTION_CAMPAIGN_ID_KEY,
+  ATTRIBUTION_MARKETING_LINK_KEY,
+  ATTRIBUTION_EMAIL_CAMPAIGN_KEY
+] as const;
 /** Google Ads auto-tagging source parameter. */
 export const ATTRIBUTION_GOOGLE_SOURCE_KEY = 'gad_source' as const;
 /** Google Ads auto-tagging parameters: the Google campaign id and source. */
@@ -147,10 +169,10 @@ export const ATTRIBUTION_CLIENT_FIELDS = [
 ] as const satisfies readonly CamelCaseKey<AttributionClickIdKey | AttributionAdCookieKey | typeof ATTRIBUTION_GOOGLE_SOURCE_KEY>[];
 export type AttributionClientField = (typeof ATTRIBUTION_CLIENT_FIELDS)[number];
 
-/** Every key of the vocabulary: UTMs, the campaign id, Google parameters, click ids and ad cookies. */
+/** Every key of the vocabulary: UTMs, the campaign tokens, Google parameters, click ids and ad cookies. */
 export const ATTRIBUTION_VOCABULARY: ReadonlySet<string> = new Set<string>([
   ...ATTRIBUTION_UTM_KEYS,
-  ATTRIBUTION_CAMPAIGN_ID_KEY,
+  ...ATTRIBUTION_CAMPAIGN_TOKEN_KEYS,
   ...ATTRIBUTION_GOOGLE_AD_PARAM_KEYS,
   ...ATTRIBUTION_CLICK_ID_KEYS,
   ...(Object.keys(ATTRIBUTION_AD_COOKIE_PLATFORMS) as AttributionAdCookieKey[])
@@ -166,24 +188,26 @@ export const ATTRIBUTION_ANALYTICS_TRACKER_KEYS = [
 ] as const;
 
 /**
- * The URL keys an SDK sends without consent: UTMs, Google campaign parameters and conversion-platform
- * click ids of the current page URL. Microsoft's `msclkid` is excluded (see ATTRIBUTION_PAGE_URL_PLATFORMS).
+ * The URL keys an SDK sends without consent: UTMs, the campaign tokens (`utm_campaignid`, `mf_link`, `mf_ecid`), Google
+ * campaign parameters and conversion-platform click ids of the current page URL. Microsoft's `msclkid` is excluded
+ * (see ATTRIBUTION_PAGE_URL_PLATFORMS).
  */
 export const ATTRIBUTION_SDK_URL_KEYS = [
   ...ATTRIBUTION_UTM_KEYS,
-  ATTRIBUTION_CAMPAIGN_ID_KEY,
+  ...ATTRIBUTION_CAMPAIGN_TOKEN_KEYS,
   ...ATTRIBUTION_GOOGLE_AD_PARAM_KEYS,
   ...attributionClickIdKeys(ATTRIBUTION_CONVERSION_PLATFORMS)
 ] as const;
 
 /**
- * The only query parameters a stored or forwarded page URL keeps: campaign UTMs and ad click ids.
+ * The only query parameters a stored or forwarded page URL keeps: campaign UTMs, the email campaign id and ad click ids.
  * Meta, TikTok and OpenAI Ads match on these (`fbclid`, `ttclid`, `oppref`), and the campaign values
  * are also captured as top-level keys. Every other query parameter can carry personal data (email, name, token, search
  * terms) and is dropped.
  */
 export const ATTRIBUTION_PAGE_URL_QUERY_ALLOWLIST: ReadonlySet<string> = new Set<string>([
   ...ATTRIBUTION_UTM_KEYS,
+  ATTRIBUTION_EMAIL_CAMPAIGN_KEY,
   ...attributionClickIdKeys(ATTRIBUTION_PAGE_URL_PLATFORMS)
 ]);
 

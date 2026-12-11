@@ -4,6 +4,11 @@ All notable changes to `@moreflow/tracking` are documented in this file.
 
 ## Unreleased
 
+## 0.3.2
+
+- Docs: the script-tag snippet loads the browser build from `https://api.moreflow.io/public/sdk/tracking/browser.js` instead of jsDelivr, so site visitors contact no public CDN (moreflow-g273wy).
+- Docs: README links point to the developer docs pages (for example `docs.moreflow.io/api/sdks`) instead of the retired one-page `docs.moreflow.io/#…` anchors (moreflow-rgpflh).
+
 ## 0.3.1
 
 - Fix: attribution stored by an earlier version is no longer dropped after upgrading to 0.3.0. A stored touch without a capture time (written by 0.1.x and carried forward by 0.2.x) was treated as expired and deleted on the next visit; it is now kept, and its `ttlDays` clock starts at the capture that first reads it. Setting `ttlDays: 0` to keep such records is no longer needed.
