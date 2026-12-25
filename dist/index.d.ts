@@ -20,9 +20,9 @@ export declare const trackingKeys: readonly ['utm_source', 'utm_medium', 'utm_ca
 export type TrackingKey = (typeof trackingKeys)[number];
 /**
  * The landing `page_url` sanitizer is the canonical attribution one: only the UTM and page-URL click
- * ids of `types/attribution.ts` survive (copied verbatim into `./attribution`).
+ * ids in the shared attribution vocabulary survive.
  */
-export { sanitizeAttributionPageUrl } from './attribution';
+export { sanitizeAttributionPageUrl } from './_internal/attribution.js';
 export type AcquisitionTracking = Partial<Record<TrackingKey, string>>;
 /**
  * Which stored visit `captureAcquisitionTracking` returns. Every capture keeps
@@ -89,6 +89,10 @@ export interface AcquisitionTouches {
  * win. It stores no visitor data and captures nothing by itself.
  */
 export declare function configureAcquisitionTracking(config?: AcquisitionTrackingConfig): void;
+type PageOptions = Pick<TrackingCaptureOptions, 'location' | 'cookie' | 'referrer' | 'userAgent' | 'now'>;
+/** Current page only, without reading or writing acquisition history. Legacy forms send the original URL and raw cookies. */
+export declare function capturePageTracking(options?: PageOptions): AcquisitionTracking;
+export declare function persistedTrackingId(storage: StorageLike, key: string, create: () => string): string;
 /**
  * Capture the current page view and return the first touch, the last touch and
  * the values `captureAcquisitionTracking` returns. Each capture keeps both

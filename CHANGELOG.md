@@ -4,6 +4,16 @@ All notable changes to `@moreflow/tracking` are documented in this file.
 
 ## Unreleased
 
+## 0.4.0
+
+- **Breaking — requires the next minor release:** the minimum Node.js version is 22.12. Node.js 18 and 20 no longer receive security fixes. Browser support is unchanged (moreflow-d28s0o.2).
+- The package also loads through `require()`, so CommonJS projects can use it without a dynamic import (moreflow-d28s0o.2).
+- Fix: the repository, issue and README links on npm open this package's own repository instead of a missing page (moreflow-d28s0o.1).
+
+## 0.3.3
+
+- Share browser acquisition capture helpers across public SDKs and bundle private shared helpers without runtime internal dependencies (moreflow-jd3ixy.5).
+
 ## 0.3.2
 
 - Docs: the script-tag snippet loads the browser build from `https://api.moreflow.io/public/sdk/tracking/browser.js` instead of jsDelivr, so site visitors contact no public CDN (moreflow-g273wy).

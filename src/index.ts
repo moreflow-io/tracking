@@ -1,4 +1,4 @@
-import { sanitizeAttributionPageUrl } from './attribution';
+import { ATTRIBUTION_SDK_URL_KEYS, sanitizeAttributionPageUrl } from '@moreflow/sdk-internal/attribution';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -14,7 +14,7 @@ export function createMemoryStorage(): StorageLike {
   return {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
-    removeItem: (key) => values.delete(key)
+    removeItem: (key) => values.delete(key),
   };
 }
 
@@ -59,7 +59,7 @@ export function guardStorage(primary: StorageLike): StorageLike {
         // The diverted copy below is removed either way.
       }
       fallback.removeItem(key);
-    }
+    },
   };
 }
 
@@ -69,8 +69,7 @@ export type AcquisitionTrackingPersistence = 'session' | 'local';
 function createDefaultStorage(persistence: AcquisitionTrackingPersistence = 'session'): StorageLike {
   if (!hasWindow()) return createMemoryStorage();
   try {
-    const browserStorage =
-      persistence === 'local' ? globalThis.localStorage : globalThis.sessionStorage;
+    const browserStorage = persistence === 'local' ? globalThis.localStorage : globalThis.sessionStorage;
     if (typeof browserStorage !== 'undefined') return guardStorage(browserStorage);
   } catch {
     // Access to browser storage can throw when third-party storage is blocked.
@@ -112,16 +111,16 @@ export const trackingKeys = [
   'oppref',
   'page_url',
   'referrer',
-  'user_agent'
+  'user_agent',
 ] as const;
 
 export type TrackingKey = (typeof trackingKeys)[number];
 
 /**
  * The landing `page_url` sanitizer is the canonical attribution one: only the UTM and page-URL click
- * ids of `types/attribution.ts` survive (copied verbatim into `./attribution`).
+ * ids in the shared attribution vocabulary survive.
  */
-export { sanitizeAttributionPageUrl } from './attribution';
+export { sanitizeAttributionPageUrl } from '@moreflow/sdk-internal/attribution';
 
 export type AcquisitionTracking = Partial<Record<TrackingKey, string>>;
 
@@ -214,15 +213,16 @@ function resolveCaptureOptions(options: TrackingCaptureOptions): TrackingCapture
     persistence: options.persistence ?? defaults.persistence ?? 'local',
     model: options.model ?? defaults.model ?? 'last-touch',
     ttlDays: options.ttlDays ?? defaults.ttlDays ?? defaultAcquisitionTrackingTtlDays,
-    persistenceKey: options.persistenceKey ?? defaults.persistenceKey
+    persistenceKey: options.persistenceKey ?? defaults.persistenceKey,
   };
 }
 
-function readCookie(cookie: string, name: string): string | undefined {
+function readCookie(cookie: string, name: string, decode: boolean): string | undefined {
   for (const pair of cookie.split(';')) {
     const separator = pair.indexOf('=');
     if (separator < 0 || pair.slice(0, separator).trim() !== name) continue;
     const value = pair.slice(separator + 1).trim();
+    if (!decode) return value;
     try {
       return decodeURIComponent(value);
     } catch {
@@ -272,7 +272,7 @@ function readTouch(value: unknown): AcquisitionTouch | undefined {
   const capturedAt: unknown = Reflect.get(value, capturedAtKey);
   return {
     tracking,
-    capturedAt: typeof capturedAt === 'number' && Number.isFinite(capturedAt) ? capturedAt : undefined
+    capturedAt: typeof capturedAt === 'number' && Number.isFinite(capturedAt) ? capturedAt : undefined,
   };
 }
 
@@ -286,7 +286,7 @@ function readPersistedTracking(storage: StorageLike, key: string): PersistedTrac
     return {
       browser: pick(parsed, browserKeys),
       first: hasTouches ? readTouch(Reflect.get(parsed, firstTouchKey)) : legacy,
-      last: hasTouches ? readTouch(Reflect.get(parsed, lastTouchKey)) : legacy
+      last: hasTouches ? readTouch(Reflect.get(parsed, lastTouchKey)) : legacy,
     };
   } catch {
     return undefined;
@@ -323,15 +323,20 @@ function readPersistedOrSessionTracking(
   return sessionStorage === storage ? undefined : readPersistedTracking(sessionStorage, key);
 }
 
-function readCampaignParams(pageLocation: TrackingCaptureOptions['location']): AcquisitionTracking {
+function readCampaignParams(
+  pageLocation: TrackingCaptureOptions['location'],
+  mode: 'acquisition' | 'legacy-form'
+): AcquisitionTracking {
+  const legacyForm = mode === 'legacy-form';
   const params: AcquisitionTracking = {};
   try {
     const searchParams = new URL(
       pageLocation?.href ?? pageLocation?.search ?? '',
-      'https://moreflow.invalid'
+      legacyForm ? undefined : 'https://moreflow.invalid'
     ).searchParams;
-    for (const trackingKey of campaignKeys) {
-      const value = searchParams.get(trackingKey);
+    for (const trackingKey of legacyForm ? ATTRIBUTION_SDK_URL_KEYS : campaignKeys) {
+      const raw = searchParams.get(trackingKey);
+      const value = legacyForm ? raw?.trim() : raw;
       if (value) params[trackingKey] = value;
     }
   } catch {
@@ -340,18 +345,62 @@ function readCampaignParams(pageLocation: TrackingCaptureOptions['location']): A
   return params;
 }
 
+function facebookClickCookie(fbclid: AcquisitionTracking['fbclid'], now: number) {
+  return fbclid ? `fb.1.${now}.${fbclid}` : undefined;
+}
+
+type PageOptions = Pick<TrackingCaptureOptions, 'location' | 'cookie' | 'referrer' | 'userAgent' | 'now'>;
+
+function readPage(options: PageOptions, mode: 'acquisition' | 'legacy-form') {
+  const pageLocation = options.location ?? globalThis.location;
+  const cookie = options.cookie ?? globalThis.document?.cookie ?? '';
+  const decode = mode === 'acquisition';
+  return {
+    pageLocation,
+    campaign: readCampaignParams(pageLocation, mode),
+    referrer: options.referrer ?? globalThis.document?.referrer,
+    userAgent: options.userAgent ?? globalThis.navigator?.userAgent,
+    now: options.now ?? Date.now(),
+    fbp: readCookie(cookie, '_fbp', decode),
+    fbc: readCookie(cookie, '_fbc', decode),
+    ttp: readCookie(cookie, '_ttp', decode),
+  };
+}
+
+/** Current page only, without reading or writing acquisition history. Legacy forms send the original URL and raw cookies. */
+export function capturePageTracking(options: PageOptions = {}): AcquisitionTracking {
+  const { pageLocation, campaign, referrer, userAgent, now, fbp, fbc: cookie, ttp } = readPage(options, 'legacy-form');
+  const href = pageLocation?.href;
+  const fbc = cookie ?? facebookClickCookie(campaign.fbclid, now);
+  return {
+    ...campaign,
+    ...(fbp ? { fbp } : {}),
+    ...(fbc ? { fbc } : {}),
+    ...(ttp ? { ttp } : {}),
+    ...(href ? { page_url: href } : {}),
+    ...(referrer ? { referrer } : {}),
+    ...(userAgent ? { user_agent: userAgent } : {}),
+  };
+}
+
+export function persistedTrackingId(storage: StorageLike, key: string, create: () => string): string {
+  const existing = storage.getItem(key)?.trim();
+  if (existing) return existing;
+  const id = create();
+  storage.setItem(key, id);
+  return id;
+}
+
 function sameCampaign(touch: AcquisitionTouch, campaign: AcquisitionTracking): boolean {
   const stored = pick(touch.tracking, campaignKeys);
   const keys = Object.keys(stored) as TrackingKey[];
-  return (
-    keys.length === Object.keys(campaign).length && keys.every((key) => stored[key] === campaign[key])
-  );
+  return keys.length === Object.keys(campaign).length && keys.every((key) => stored[key] === campaign[key]);
 }
 
 function serializeTouch(touch: AcquisitionTouch): Record<string, string | number> {
   return {
     ...touch.tracking,
-    ...(touch.capturedAt !== undefined ? { [capturedAtKey]: touch.capturedAt } : {})
+    ...(touch.capturedAt !== undefined ? { [capturedAtKey]: touch.capturedAt } : {}),
   };
 }
 
@@ -376,23 +425,10 @@ function frozenTouch(touch: AcquisitionTouch | undefined): AcquisitionTouch | un
  * storage, which in the EU needs the visitor's consent: call it only after the
  * visitor agreed.
  */
-export function captureAcquisitionTouches(
-  captureOptions: TrackingCaptureOptions = {}
-): AcquisitionTouches {
+export function captureAcquisitionTouches(captureOptions: TrackingCaptureOptions = {}): AcquisitionTouches {
   const options = resolveCaptureOptions(captureOptions);
-  const pageLocation =
-    options.location ??
-    (typeof globalThis.location === 'undefined' ? undefined : globalThis.location);
-  const cookie =
-    options.cookie ??
-    (typeof globalThis.document === 'undefined' ? '' : globalThis.document.cookie);
-  const referrer =
-    options.referrer ??
-    (typeof globalThis.document === 'undefined' ? undefined : globalThis.document.referrer);
-  const userAgent =
-    options.userAgent ??
-    (typeof globalThis.navigator === 'undefined' ? undefined : globalThis.navigator.userAgent);
-  const now = options.now ?? Date.now();
+  const page = readPage(options, 'acquisition');
+  const { pageLocation, campaign, referrer, userAgent, now } = page;
   const storage = resolveStorage(options.storage, options.persistence);
   const persistenceKey = options.persistenceKey ?? acquisitionTrackingStorageKey;
 
@@ -405,7 +441,6 @@ export function captureAcquisitionTouches(
   // The first touch is never younger than the last, so a live last touch
   // outlives an expired first touch and takes its place.
   const storedFirst = live(stored?.first) ?? storedLast;
-  const campaign = readCampaignParams(pageLocation);
   const pageUrl = sanitizeAttributionPageUrl(pageLocation?.href);
   const lastTouch: AcquisitionTouch =
     storedLast && (Object.keys(campaign).length === 0 || sameCampaign(storedLast, campaign))
@@ -414,9 +449,9 @@ export function captureAcquisitionTouches(
           tracking: {
             ...campaign,
             ...(pageUrl ? { page_url: pageUrl } : {}),
-            ...(referrer ? { referrer } : {})
+            ...(referrer ? { referrer } : {}),
           },
-          capturedAt: now
+          capturedAt: now,
         };
   const firstTouch = storedFirst ?? lastTouch;
   const credited = options.model === 'first-touch' ? firstTouch : lastTouch;
@@ -425,13 +460,12 @@ export function captureAcquisitionTouches(
   // Browser identifiers of an expired record go with it.
   const previous = storedLast ? (stored?.browser ?? {}) : {};
   const fbclid = credited.tracking.fbclid;
-  const derivedFbc = fbclid ? `fb.1.${credited.capturedAt ?? now}.${fbclid}` : undefined;
-  const fbp = readCookie(cookie, '_fbp') ?? previous.fbp;
+  const derivedFbc = facebookClickCookie(fbclid, credited.capturedAt ?? now);
+  const fbp = page.fbp ?? previous.fbp;
   // Meta's cookie wins; a new touch's click id beats one derived for an older visit.
-  const fbc =
-    readCookie(cookie, '_fbc') ?? (creditedIsNew ? derivedFbc : undefined) ?? previous.fbc ?? derivedFbc;
+  const fbc = page.fbc ?? (creditedIsNew ? derivedFbc : undefined) ?? previous.fbc ?? derivedFbc;
   // TikTok's `_ttp` cookie wins over a `ttp` URL parameter or stored value.
-  const ttp = readCookie(cookie, '_ttp') ?? credited.tracking.ttp ?? previous.ttp;
+  const ttp = page.ttp ?? credited.tracking.ttp ?? previous.ttp;
   const currentUserAgent = userAgent || previous.user_agent;
 
   const tracking: AcquisitionTracking = {
@@ -439,7 +473,7 @@ export function captureAcquisitionTouches(
     ...(fbp ? { fbp } : {}),
     ...(fbc ? { fbc } : {}),
     ...(ttp ? { ttp } : {}),
-    ...(currentUserAgent ? { user_agent: currentUserAgent } : {})
+    ...(currentUserAgent ? { user_agent: currentUserAgent } : {}),
   };
   // The top-level keys stay readable by copies of this package that predate
   // first and last touch.
@@ -449,13 +483,13 @@ export function captureAcquisitionTouches(
       ...tracking,
       ...(credited.capturedAt !== undefined ? { [capturedAtKey]: credited.capturedAt } : {}),
       [firstTouchKey]: serializeTouch(firstTouch),
-      [lastTouchKey]: serializeTouch(lastTouch)
+      [lastTouchKey]: serializeTouch(lastTouch),
     })
   );
   return Object.freeze({
     tracking: Object.freeze(tracking),
     firstTouch: frozenTouch(firstTouch),
-    lastTouch: frozenTouch(lastTouch)
+    lastTouch: frozenTouch(lastTouch),
   });
 }
 
@@ -474,9 +508,7 @@ export function captureAcquisitionTouches(
  * storage, which in the EU needs the visitor's consent: call it only after the
  * visitor agreed.
  */
-export function captureAcquisitionTracking(
-  captureOptions: TrackingCaptureOptions = {}
-): AcquisitionTracking {
+export function captureAcquisitionTracking(captureOptions: TrackingCaptureOptions = {}): AcquisitionTracking {
   return captureAcquisitionTouches(captureOptions).tracking;
 }
 
@@ -508,13 +540,10 @@ export interface AcquisitionTouchpoint {
  * Map a touch to the attribution snapshot shape. `campaignId` is the tagged
  * `utm_campaignid`, or Google's auto-tagged `gad_campaignid` without one.
  */
-export function acquisitionTouchpoint(
-  touch: AcquisitionTouch,
-  now: number = Date.now()
-): AcquisitionTouchpoint {
+export function acquisitionTouchpoint(touch: AcquisitionTouch, now: number = Date.now()): AcquisitionTouchpoint {
   const values = touch.tracking;
   const touchpoint: AcquisitionTouchpoint = {
-    timestamp: new Date(touch.capturedAt ?? now).toISOString()
+    timestamp: new Date(touch.capturedAt ?? now).toISOString(),
   };
   const fields: ReadonlyArray<readonly [Exclude<keyof AcquisitionTouchpoint, 'timestamp'>, string | undefined]> = [
     ['source', values.utm_source],
@@ -530,7 +559,7 @@ export function acquisitionTouchpoint(
     ['ttclid', values.ttclid],
     ['oppref', values.oppref],
     ['landingPage', values.page_url],
-    ['referrer', values.referrer]
+    ['referrer', values.referrer],
   ];
   for (const [field, value] of fields) {
     if (value) touchpoint[field] = value;

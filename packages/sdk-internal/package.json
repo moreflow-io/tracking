@@ -1,0 +1,28 @@
+{
+  "name": "@moreflow/sdk-internal",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./acquisition-tracking": "./src/acquisition-tracking.ts",
+    "./attribution": "./src/attribution.ts",
+    "./canonical-json": "./src/canonical-json.ts",
+    "./challenge-frame": "./src/challenge-frame.ts",
+    "./cli-spec": "./src/cli-spec.ts",
+    "./conversion-tracking": "./src/conversion-tracking.ts",
+    "./errors": "./src/errors.ts",
+    "./http": "./src/http.ts",
+    "./operation-challenge": "./src/operation-challenge.ts",
+    "./operation-payload": "./src/operation-payload.ts",
+    "./page-experiments": "./src/page-experiments.ts",
+    "./phone": "./src/phone.ts",
+    "./retry-after": "./src/retry-after.ts",
+    "./retry": "./src/retry.ts",
+    "./values": "./src/values.ts",
+    "./visit-reference": "./src/visit-reference.ts",
+    "./visitor-identify": "./src/visitor-identify.ts"
+  },
+  "dependencies": {
+    "libphonenumber-js": "1.13.18"
+  },
+  "devDependencies": {}
+}
